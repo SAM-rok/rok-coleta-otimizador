@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoK Optimizer v3.0</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        body { font-family: sans-serif; background: #1a1a1a; color: #e0e0e0; padding: 10px; margin: 0; }
+        #permission-btn { background: #4a90e2; color: white; border: none; padding: 12px; width: 100%; font-weight: bold; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 5px #000; cursor: pointer; }
+        .march-card { background: #2d2d2d; border-radius: 10px; padding: 15px; margin: 15px 5px; border-left: 6px solid #ffd700; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        label { font-size: 0.7rem; color: #aaa; font-weight: bold; display: block; margin-bottom: 4px; }
+        input, select { background: #404040; color: white; border: 1px solid #555; padding: 10px; border-radius: 6px; width: 100%; box-sizing: border-box; font-size: 1rem; }
+        .btn-start { background: #ffd700; color: #000; border: none; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 15px; width: 100%; cursor: pointer; }
+        .btn-cancel { background: #cc3333; color: white; border: none; padding: 10px; border-radius: 6px; margin-top: 10px; width: 100%; cursor: pointer; }
+        .timer-display { font-size: 1.6rem; text-align: center; margin-top: 10px; color: #00ff00; font-family: monospace; }
+        .status { font-size: 0.8rem; text-align: center; color: #ffd700; font-weight: bold; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <button id="permission-btn" onclick="requestPermission()">🔔 ATIVAR ALERTAS E NOTIFICAÇÕES</button>
+    <div id="app"></div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js')
+            .then(() => console.log("Vigia de notificações ativado!"))
+            .catch(err => console.log("Erro no vigia:", err));
+        }
+
+        const bases = { comida: 38.5, pedra: 24.06, ouro: 9.62 };
+        const intervals = {};
+
+        function renderApp() {
+            const app = document.getElementById('app');
+            for (let i = 1; i <= 5; i++) {
+                const savedBonus = localStorage.getItem(`bonus_marcha_${i}`) || "";
+                app.innerHTML += `
+                    <div class="march-card">
+                        <strong>MARCHA ${i}</strong>
+                        <div class="grid">
+                            <div>
+                                <label>Recurso</label>
+                                <select id="res-${i}">
+                                    <option value="comida">Comida/Madeira</option>
+                                    <option value="pedra">Pedra</option>
+                                    <option value="ouro">Ouro</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Qtd no Ponto</label>
+                                <input type="number" id="qtd-${i}" placeholder="Ex: 313425">
+                            </div>
+                            <div>
+                                <label>Bônus % desta Marcha</label>
+                                <input type="number" id="bonus-${i}" value="${savedBonus}" placeholder="Ex: 117">
+                            </div>
+                            <div>
+                                <label>Ida (Min:Seg)</label>
+                                <input type="text" id="travel-${i}" placeholder="Ex: 1:20">
+                            </div>
+                        </div>
+                        <button class="btn-start" id="btn-start-${i}" onclick="startMarch(${i})">INICIAR CONTAGEM</button>
+                        <button class="btn-cancel" id="btn-cancel-${i}" style="display:none;" onclick="cancelMarch(${i})">PARAR / RESETAR</button>
+                        <div class="status" id="status-${i}"></div>
+                        <div class="timer-display" id="timer-${i}">00:00:00</div>
+                    </div>
+                `;
+            }
+        }
+
+        function parseTimeToSeconds(input) {
+            if (!input.includes(':')) return parseInt(input) || 0;
+            const parts = input.split(':');
+            return (parseInt(parts[0]) * 60) + (parseInt(parts[1]) || 0);
+        }
+
+        function startMarch(id) {
+            const res = document.getElementById(`res-${id}`).value;
+            const qtd = parseFloat(document.getElementById(`qtd-${id}`).value);
+            const bonus = parseFloat(document.getElementById(`bonus-${id}`).value) || 0;
+            const travelInput = document.getElementById(`travel-${id}`).value;
+            
+            if (!qtd) return alert("Insira a quantidade de recursos!");
+
+            localStorage.setItem(`bonus_marcha_${id}`, bonus);
+
+            const travelSeconds = parseTimeToSeconds(travelInput);
+            const vReal = bases[res] * (1 + (bonus / 100));
+            const tColeta = Math.ceil(qtd / vReal);
+            const tTotal = (travelSeconds * 2) + tColeta;
+
+            document.getElementById(`btn-start-${id}`).style.display = "none";
+            document.getElementById(`btn-cancel-${id}`).style.display = "block";
+
+            runTimer(id, tTotal, travelSeconds);
+        }
+
+        function cancelMarch(id) {
+            clearInterval(intervals[id]);
+            document.getElementById(`btn-start-${id}`).style.display = "block";
+            document.getElementById(`btn-cancel-${id}`).style.display = "none";
+            document.getElementById(`status-${id}`).innerText = "";
+            document.getElementById(`timer-${id}`).innerText = "00:00:00";
+        }
+
+        function runTimer(id, total, travel) {
+            let remaining = total;
+            const display = document.getElementById(`timer-${id}`);
+            const status = document.getElementById(`status-${id}`);
+
+            intervals[id] = setInterval(() => {
+                remaining--;
+                
+                if (remaining > (total - travel)) {
+                    status.innerText = "🚚 INDO AO PONTO";
+                } else if (remaining > travel) {
+                    status.innerText = "⛏️ COLETANDO...";
+                } else if (remaining > 0) {
+                    status.innerText = "🏠 VOLTANDO PARA A CIDADE";
+                }
+
+                const h = Math.floor(remaining / 3600).toString().padStart(2, '0');
+                const m = Math.floor((remaining % 3600) / 60).toString().padStart(2, '0');
+                const s = (remaining % 60).toString().padStart(2, '0');
+                display.innerText = `${h}:${m}:${s}`;
+
+                if (remaining <= 0) {
+                    clearInterval(intervals[id]);
+                    status.innerText = "✅ NA CIDADE!";
+                    sendNotification(`A Marcha ${id} chegou na cidade!`);
+                    beep();
+                }
+            }, 1000);
+        }
+
+        function requestPermission() {
+            Notification.requestPermission().then(p => {
+                if (p === "granted") {
+                    document.getElementById('permission-btn').style.background = "#2e7d32";
+                    document.getElementById('permission-btn').innerText = "✅ SISTEMA DE ALERTAS ATIVO";
+                }
+            });
+        }
+
+        function sendNotification(msg) {
+            if (Notification.permission === "granted") {
+                navigator.serviceWorker.ready.then(registration => {
+                    registration.showNotification("RoK Helper", {
+                        body: msg,
+                        icon: "https://cdn-icons-png.flaticon.com/512/2991/2991231.png",
+                        vibrate: [200, 100, 200]
+                    });
+                });
+            }
+            if (navigator.vibrate) navigator.vibrate([500, 200, 500]);
+            alert("🚨 " + msg); 
+        }
+
+        function beep() {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            osc.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.6);
+        }
+
+        renderApp();
+    </script>
+</body>
+</html>
